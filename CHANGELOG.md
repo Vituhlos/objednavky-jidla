@@ -8,12 +8,12 @@ Formát vychází z Keep a Changelog a projekt používá Semantic Versioning.
 
 ### Known issues
 
-- Plynulost tažení pilulky v navigaci po úpravě nebyla změřená ani na telefonu, ani v prohlížeči. Pokud bude sekat dál, dalším podezřelým je rozmazané sklo a `mix-blend-mode` pod lištou.
+- Plynulost tažení pilulky v navigaci nebyla změřená na telefonu. Úprava v rc.10 (jen překreslování lišty) sekání neodstranila; tahle odstraňuje rozmazání a blend v liště. Pokud bude sekat dál, dalšími podezřelými jsou maska obsahu pod lištou a velké rozmazané skvrny na pozadí.
 
 ### Fixed
 
 - **„Přidat“ se zaseklo, když se nezaregistroval service worker:** přidání řádku čekalo na `navigator.serviceWorker.ready`, které se v takovém případě nevyřeší nikdy, takže tlačítko zůstalo na „Přidávám“ a na server nic nedošlo. Čekání má nově limit 1,5 s; zvonek push notifikací čeká nejvýš 5 s. Bez push odběru se řádek přidá normálně.
-- **Sekání pilulky při tažení po spodní navigaci (mobil):** každý pohyb prstu překresloval celou lištu a četl rozměry z DOMu. Poloha pilulky se při tažení nově píše přímo do CSS proměnné a lišta se překreslí jen při přechodu na jinou položku.
+- **Sekání pilulky při tažení po spodní navigaci (mobil):** pilulka se hýbala uvnitř lišty s `backdrop-filter` a vrstvou s `mix-blend-mode`, takže prohlížeč při každém pohybu počítal rozmazání znovu (známá pomalá cesta, viz WebKit bug 201987). Lišta je teď bez nich, jen mírně průsvitná; obsah pod ní se stejně vytrácí maskou. Poloha pilulky se při tažení píše do CSS proměnné nejvýš jednou za snímek, bez přechodu a bez překreslování lišty při každém pohybu prstu.
 
 ## [1.8.0-rc.9] - 2026-10-09
 

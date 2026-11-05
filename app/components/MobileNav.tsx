@@ -50,6 +50,8 @@ export default function MobileNav({
   const navRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const pillRef = useRef<HTMLSpanElement>(null);
+  const frame = useRef(0);
+  const pendingX = useRef(0);
   const gesture = useRef<{ pointerId: number; startX: number; dragging: boolean; rect: Rect | null } | null>(null);
   const suppressClick = useRef(false);
   // Jen položka pod prstem; poloha pilulky se při tažení píše přímo do CSS proměnné,
@@ -131,7 +133,17 @@ export default function MobileNav({
     if (!rect) return;
     const x = e.clientX - rect.left;
     const pillX = clamp(x - rect.itemWidth / 2, 0, rect.trackWidth - rect.itemWidth);
-    pillRef.current?.style.setProperty("--pill-drag-x", `${pillX}px`);
+    // Nejvýš jeden zápis za snímek (dotyk může posílat události rychleji než displej kreslí);
+    // první zápis hned, ať pilulka při vzniku třídy nejdřív nezačne na nule.
+    pendingX.current = pillX;
+    if (drag === null) {
+      pillRef.current?.style.setProperty("--pill-drag-x", `${pillX}px`);
+    } else if (!frame.current) {
+      frame.current = requestAnimationFrame(() => {
+        frame.current = 0;
+        pillRef.current?.style.setProperty("--pill-drag-x", `${pendingX.current}px`);
+      });
+    }
     setDrag(clamp(Math.floor(x / rect.itemWidth), 0, slotCount - 1));
   };
 
@@ -139,6 +151,8 @@ export default function MobileNav({
     const g = gesture.current;
     if (!g || g.pointerId !== e.pointerId) return;
     gesture.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
     if (!g.dragging) return;
 
     // Po tažení ještě může dorazit click na prvek pod prstem — ten nechceme.
