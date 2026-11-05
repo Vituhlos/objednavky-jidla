@@ -19,6 +19,36 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.8.0-rc.10",
+    date: "2026-11-05",
+    title: "Opravy: tlačítko Přidat a spodní navigace",
+    sections: [
+      {
+        title: "Fixed",
+        items: [
+          "Tlačítko „Přidat“ se zaseklo na „Přidávám“, když se v prohlížeči nezaregistroval service worker. Přidání řádku teď čeká nejvýš chvíli a pak pokračuje; zvonek upozornění čeká nejvýš pět sekund.",
+          "Tažení prstem po spodní navigaci na mobilu mělo sekat, protože se pod pohyblivou pilulkou pořád přepočítávalo rozmazání. Lišta je teď bez rozmazání a pilulka jede přímo za prstem.",
+        ],
+      },
+      {
+        title: "Migration notes",
+        items: [
+          "Tag 1.8.0-rc.10 byl krátce zveřejněn s jiným obsahem a stažen. Kdo ho stáhl dřív, ať image stáhne znovu.",
+        ],
+      },
+      {
+        title: "Known issues",
+        items: [
+          "Zkušební vydání: plynulost tažení po spodní navigaci zatím nebyla změřená na skutečném telefonu.",
+        ],
+      },
+    ],
+    forEveryone: [
+      "Tlačítko „Přidat“ se už nezasekne, když v prohlížeči nejde service worker.",
+      "Spodní lišta na mobilu se při tažení prstem má chovat plynuleji.",
+    ],
+  },
+  {
     version: "1.8.0-rc.9",
     date: "2026-10-09",
     title: "Appka z plochy: iPhone, offline a upozornění",

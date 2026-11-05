@@ -6,9 +6,17 @@ Formát vychází z Keep a Changelog a projekt používá Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.8.0-rc.10] - 2026-11-05
+
+Desáté zkušební vydání před 1.8.0: dvě opravy chyb, žádné změny vzhledu. Publikuje se jen pod přesným Docker tagem `1.8.0-rc.10`.
+
+### Migration notes
+
+- Tag `1.8.0-rc.10` byl krátce zveřejněn s jiným obsahem (úpravy vzhledu z UX/UI auditu) a stažen. Kdo si ho stáhl dřív, ať image `1.8.0-rc.10` stáhne znovu. Vzhled zůstává stejný jako v rc.9.
+
 ### Known issues
 
-- Plynulost tažení pilulky v navigaci nebyla změřená na telefonu. Úprava v rc.10 (jen překreslování lišty) sekání neodstranila; tahle odstraňuje rozmazání a blend v liště. Pokud bude sekat dál, dalšími podezřelými jsou maska obsahu pod lištou a velké rozmazané skvrny na pozadí.
+- Plynulost tažení pilulky v navigaci nebyla změřená na telefonu. Předchozí pokus (jen omezení překreslování lišty) sekání neodstranil; tahle verze odstraňuje rozmazání a blend v liště. Pokud bude sekat dál, dalšími podezřelými jsou maska obsahu pod lištou a velké rozmazané skvrny na pozadí.
 
 ### Fixed
 
