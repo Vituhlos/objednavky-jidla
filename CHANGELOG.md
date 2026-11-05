@@ -6,6 +6,15 @@ Formát vychází z Keep a Changelog a projekt používá Semantic Versioning.
 
 ## [Unreleased]
 
+### Known issues
+
+- Plynulost tažení pilulky v navigaci po úpravě nebyla změřená ani na telefonu, ani v prohlížeči. Pokud bude sekat dál, dalším podezřelým je rozmazané sklo a `mix-blend-mode` pod lištou.
+
+### Fixed
+
+- **„Přidat“ se zaseklo, když se nezaregistroval service worker:** přidání řádku čekalo na `navigator.serviceWorker.ready`, které se v takovém případě nevyřeší nikdy, takže tlačítko zůstalo na „Přidávám“ a na server nic nedošlo. Čekání má nově limit 1,5 s; zvonek push notifikací čeká nejvýš 5 s. Bez push odběru se řádek přidá normálně.
+- **Sekání pilulky při tažení po spodní navigaci (mobil):** každý pohyb prstu překresloval celou lištu a četl rozměry z DOMu. Poloha pilulky se při tažení nově píše přímo do CSS proměnné a lišta se překreslí jen při přechodu na jinou položku.
+
 ## [1.8.0-rc.9] - 2026-10-09
 
 Deváté zkušební vydání před 1.8.0: oprava sekaného přepínání dnů z rc.8. Publikuje se jen pod přesným Docker tagem `1.8.0-rc.9`.

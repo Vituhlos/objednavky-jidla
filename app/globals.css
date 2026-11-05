@@ -402,7 +402,7 @@ body {
   will-change: transform; pointer-events: none;
 }
 /* Při tažení jede s prstem; krátký přechod jen vyhlazuje kroky mezi událostmi. */
-.mobile-nav__pill--dragging { transition: transform .06s linear, opacity .2s ease; }
+.mobile-nav__pill--dragging { transform: translate3d(var(--pill-drag-x, 0px), 0, 0) scale(1.06, 1.1); transition: transform .06s linear, opacity .2s ease; }
 .mobile-nav__item {
   position: relative; z-index: 1; min-width: 0; min-height: 50px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;

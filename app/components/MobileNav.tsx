@@ -31,7 +31,7 @@ const MAX_SLOTS = 5;
 /** Po tolika pixelech vodorovného pohybu se z doteku stane tažení. */
 const DRAG_THRESHOLD_PX = 6;
 
-type Drag = { x: number; itemWidth: number; trackWidth: number };
+type Rect = { left: number; itemWidth: number; trackWidth: number };
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -49,9 +49,12 @@ export default function MobileNav({
   const router = useRouter();
   const navRef = useRef<HTMLElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  const gesture = useRef<{ pointerId: number; startX: number; dragging: boolean } | null>(null);
+  const pillRef = useRef<HTMLSpanElement>(null);
+  const gesture = useRef<{ pointerId: number; startX: number; dragging: boolean; rect: Rect | null } | null>(null);
   const suppressClick = useRef(false);
-  const [drag, setDrag] = useState<Drag | null>(null);
+  // Jen položka pod prstem; poloha pilulky se při tažení píše přímo do CSS proměnné,
+  // ať se lišta nepřekresluje při každém pohybu prstu.
+  const [drag, setDrag] = useState<number | null>(null);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
@@ -77,7 +80,7 @@ export default function MobileNav({
   const activeItem = items.find(isActive);
   const activeIndex = activeItem ? slotOf(activeItem.href) : -1;
   const pendingIndex = pendingHref ? slotOf(pendingHref) : -1;
-  const dragIndex = drag ? clamp(Math.floor(drag.x / drag.itemWidth), 0, slotCount - 1) : -1;
+  const dragIndex = drag ?? -1;
   const shownIndex = dragIndex >= 0 ? dragIndex : menuOpen ? moreIndex : pendingIndex >= 0 ? pendingIndex : activeIndex;
   const overflowBadge = overflow.reduce((sum, item) => sum + badgeFor(item.href), 0);
 
@@ -102,15 +105,15 @@ export default function MobileNav({
     setPendingHref(href);
   };
 
-  const measure = (clientX: number): Drag | null => {
+  const measure = (): Rect | null => {
     const rect = trackRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return null;
-    return { x: clientX - rect.left, itemWidth: rect.width / slotCount, trackWidth: rect.width };
+    return { left: rect.left, itemWidth: rect.width / slotCount, trackWidth: rect.width };
   };
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    gesture.current = { pointerId: e.pointerId, startX: e.clientX, dragging: false };
+    gesture.current = { pointerId: e.pointerId, startX: e.clientX, dragging: false, rect: null };
   };
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -119,12 +122,17 @@ export default function MobileNav({
     if (!g.dragging) {
       if (Math.abs(e.clientX - g.startX) < DRAG_THRESHOLD_PX) return;
       g.dragging = true;
+      g.rect = measure();
       // Zachycení drží tažení, i když prst sjede mimo lištu. Když ho prohlížeč
       // odmítne, tažení funguje dál, jen končí na okraji lišty.
       try { trackRef.current?.setPointerCapture(e.pointerId); } catch { /* ukazatel už není aktivní */ }
     }
-    const next = measure(e.clientX);
-    if (next) setDrag(next);
+    const rect = g.rect;
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const pillX = clamp(x - rect.itemWidth / 2, 0, rect.trackWidth - rect.itemWidth);
+    pillRef.current?.style.setProperty("--pill-drag-x", `${pillX}px`);
+    setDrag(clamp(Math.floor(x / rect.itemWidth), 0, slotCount - 1));
   };
 
   const endGesture = (e: ReactPointerEvent<HTMLDivElement>, commit: boolean) => {
@@ -138,9 +146,9 @@ export default function MobileNav({
     setTimeout(() => { suppressClick.current = false; }, 0);
     setDrag(null);
 
-    const released = commit ? measure(e.clientX) : null;
+    const released = commit ? measure() : null;
     if (!released) return;
-    const index = clamp(Math.floor(released.x / released.itemWidth), 0, slotCount - 1);
+    const index = clamp(Math.floor((e.clientX - released.left) / released.itemWidth), 0, slotCount - 1);
     if (index === moreIndex) {
       setMenuOpenAt(pathname);
       return;
@@ -152,9 +160,8 @@ export default function MobileNav({
     if (!alreadyThere) router.push(target.href);
   };
 
-  const pillTransform = drag
-    ? `translate3d(${clamp(drag.x - drag.itemWidth / 2, 0, drag.trackWidth - drag.itemWidth)}px, 0, 0) scale(1.06, 1.1)`
-    : `translate3d(${Math.max(shownIndex, 0) * 100}%, 0, 0)`;
+  // Při tažení transform určuje CSS (`--pill-drag-x`), ne React.
+  const pillTransform = drag !== null ? undefined : `translate3d(${Math.max(shownIndex, 0) * 100}%, 0, 0)`;
 
   const iconColor = (shown: boolean) => ({ color: shown ? "#D97706" : "#94a3b8", transition: "color .2s" });
 
@@ -201,7 +208,8 @@ export default function MobileNav({
         >
           <span
             aria-hidden="true"
-            className={`mobile-nav__pill ${drag ? "mobile-nav__pill--dragging" : ""}`}
+            className={`mobile-nav__pill ${drag !== null ? "mobile-nav__pill--dragging" : ""}`}
+            ref={pillRef}
             style={{ width: `${100 / slotCount}%`, transform: pillTransform, opacity: shownIndex >= 0 ? 1 : 0 }}
           />
           {primary.map((item, index) => {

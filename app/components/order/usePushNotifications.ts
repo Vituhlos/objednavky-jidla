@@ -5,6 +5,18 @@ import { useCallback, useEffect, useState } from "react";
 export type PushState = "unsupported" | "denied" | "subscribed" | "unsubscribed";
 
 /**
+ * `navigator.serviceWorker.ready` se nikdy nevyřeší, když se service worker nezaregistroval
+ * (zablokovaný sw.js, soukromé okno, Lockdown mode). Tady má proto limit; po jeho uplynutí
+ * vrátí `undefined` a volající pokračuje bez push.
+ */
+function serviceWorkerReady(timeoutMs: number): Promise<ServiceWorkerRegistration | undefined> {
+  return Promise.race([
+    navigator.serviceWorker.ready,
+    new Promise<undefined>((resolve) => setTimeout(resolve, timeoutMs)),
+  ]);
+}
+
+/**
  * Přihlášení k push notifikacím prohlížeče.
  *
  * Stav se nedá zjistit synchronně — `pushManager.getSubscription()` je
@@ -26,7 +38,8 @@ export function usePushNotifications() {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
     if (Notification.permission === "denied") return;
     let cancelled = false;
-    navigator.serviceWorker.ready.then(async (reg) => {
+    serviceWorkerReady(5000).then(async (reg) => {
+      if (!reg) return;
       const existing = await reg.pushManager.getSubscription();
       if (cancelled) return;
       setPushState(existing ? "subscribed" : "unsubscribed");
@@ -37,7 +50,8 @@ export function usePushNotifications() {
   const handlePushToggle = useCallback(async () => {
     if (pushState === "unsupported" || pushState === "denied") return;
     try {
-      const reg = await navigator.serviceWorker.ready;
+      const reg = await serviceWorkerReady(5000);
+      if (!reg) return;
       if (pushState === "subscribed") {
         const sub = await reg.pushManager.getSubscription();
         if (sub) {
@@ -60,8 +74,9 @@ export function usePushNotifications() {
 
   const getPushEndpoint = useCallback(async (): Promise<string | undefined> => {
     if (!("serviceWorker" in navigator) || !("PushManager" in window)) return undefined;
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
+    // Přidání řádku na push nesmí záviset, proto kratší limit.
+    const reg = await serviceWorkerReady(1500);
+    const sub = await reg?.pushManager.getSubscription();
     return sub?.endpoint ?? undefined;
   }, []);
 
