@@ -3,10 +3,9 @@
 import { countWord } from "@/lib/format";
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { setMenuForWeek, addMenuItem, updateMenuItem, deleteMenuItem, deleteMenuForWeek, getMondayISO, getNextMondayISO, closeDay, openDay } from "@/lib/menu";
-import type { ParsedMenuItem } from "@/lib/parse-menu";
-import path from "path";
-import fs from "fs";
+import { addMenuItem, updateMenuItem, deleteMenuItem, deleteMenuForWeek, getMondayISO, getNextMondayISO, closeDay, openDay } from "@/lib/menu";
+import { confirmMenuUpload } from "@/lib/menu-import";
+import type { ImportWeek } from "@/lib/menu-weeks";
 import type { MenuItem } from "@/lib/types";
 import {
   addOrderRow,
@@ -140,22 +139,13 @@ export async function actionSendOrder(orderId: number): Promise<void> {
 }
 
 export async function actionConfirmMenuImport(
-  weekStart: string,
-  weekLabel: string,
-  items: ParsedMenuItem[],
-  tmpPdfName?: string
+  weeks: (ImportWeek & { tmpPdfName?: string })[]
 ): Promise<void> {
-  setMenuForWeek(weekStart, weekLabel, items);
-  if (tmpPdfName) {
-    const pdfsDir = path.join(process.cwd(), "data", "pdfs");
-    const tmpPath = path.join(pdfsDir, tmpPdfName);
-    const destPath = path.join(pdfsDir, `${weekStart}.pdf`);
-    try { fs.renameSync(tmpPath, destPath); } catch {}
-  }
+  const { weekLabel, itemCount } = confirmMenuUpload(weeks);
   revalidatePath("/jidelnicek");
   revalidatePath("/");
   const { sendTelegramToSubscribers } = await import("@/lib/telegram");
-  await sendTelegramToSubscribers("notify_menu_imported", `📋 <b>Jídelníček importován</b>\n${weekLabel} · ${countWord(items.length, "položka", "položky", "položek")}`);
+  await sendTelegramToSubscribers("notify_menu_imported", `📋 <b>Jídelníček importován</b>\n${weekLabel} · ${countWord(itemCount, "položka", "položky", "položek")}`);
 }
 
 export async function actionDeleteMenuWeek(weekStart: string): Promise<void> {

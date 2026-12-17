@@ -6,6 +6,29 @@ Formát vychází z Keep a Changelog a projekt používá Semantic Versioning.
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+Opravné vydání řady 1.7 pro jídelníčky LIMA. Vychází z verze 1.7.0 a neobsahuje změny z řady 1.8.
+
+### Fixed
+
+- Import PDF rozlišuje jednotlivé týdny i přes přelom roku. Rozpozná data u názvů dnů a zkrácený rozsah v záhlaví. Zachová varianty jídel a zavřené dny.
+- Webový import a načítání příloh z e-mailu uloží týdny společně v jedné databázové transakci. Původní PDF je dostupné u každého příslušného týdne.
+- Dny označené „Zavřeno“ v PDF se v objednávkách zobrazí jako uzavřené. V užších oknech se nabídka zobrazuje po dnech, aby se ceny nepřekrývaly s názvy.
+
+### Changed
+
+- Při výběru více PDF ukáže náhled každý týden zvlášť. Překryv termínů zabrání uložení a před nahrazením stávající nabídky se zobrazí upozornění.
+- Záložky ukazují pouze aktuální a budoucí týdny s alespoň jedním jídlem či polévkou. Prázdný termín lze zvolit při importu nebo ručním zadání až tři týdny dopředu.
+
+### Migration notes
+
+- Bez změn databázového schématu, závislostí, proměnných prostředí a Docker konfigurace. Po aktualizaci stačí obnovit otevřenou stránku jídelníčku.
+
+### Known issues
+
+- Nahrazení nabídky může změnit položky v již uložených objednávkách. Před importem je potřeba zkontrolovat cílové týdny a nepřepisovat nabídku s odeslanými objednávkami.
+
 ## [1.7.0] - 2026-09-24
 
 ### Migration notes

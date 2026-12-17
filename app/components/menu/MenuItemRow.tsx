@@ -25,7 +25,7 @@ export const MenuItemRow = memo(function MenuItemRow({
   return (
     <div className="flex items-start gap-1.5 py-1">
       <span className="font-mono text-[11px] text-stone-600 w-5 shrink-0 text-right mt-[3px]">{item.code}</span>
-      <span className="flex-1 min-w-0 text-[13px] font-medium text-stone-800 leading-snug">
+      <span className="flex-1 min-w-0 [overflow-wrap:anywhere] text-[13px] font-medium text-stone-800 leading-snug">
         {item.name}
         {item.allergens && <AllergenBadges allergens={item.allergens} />}
       </span>

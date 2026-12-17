@@ -1,4 +1,5 @@
 import { getDb } from "./db";
+import { menuDate, menuWeekLabel } from "./menu-weeks";
 import { getSettings } from "./settings";
 import { getClosureDates, getClosureForDate, type Closure } from "./closures";
 import { getPragueNow, toLocalISODate } from "./time";
@@ -25,7 +26,7 @@ export function getDayCodeForISO(iso: string): DayCode | null {
 export function getMenuDates(): string[] {
   const db = getDb();
   const rows = db
-    .prepare("SELECT DISTINCT week_start, day FROM menu_items WHERE week_start IS NOT NULL ORDER BY week_start, day")
+    .prepare("SELECT DISTINCT week_start, day FROM menu_items WHERE week_start IS NOT NULL AND name != 'Zavřeno' ORDER BY week_start, day")
     .all() as { week_start: string; day: string }[];
   const offsets: Record<string, number> = { Po: 0, Út: 1, St: 2, Čt: 3, Pá: 4 };
   const seen = new Set<string>();
@@ -41,13 +42,9 @@ export function getMenuDates(): string[] {
   return dates.sort();
 }
 
-// ISO dates of every closed day, from BOTH sources:
-//   1. menu_day_closed — a single day toggled off in the menu screen
-//   2. closures        — a date range entered in settings (dovolená)
-// Closed days have no menu_items rows of their own, so getMenuDates() never
-// returns them — they must be read separately.
+// Ruční uzavření, „Zavřeno“ z PDF a rozsahy dovolené z nastavení.
 export function getClosedDates(): string[] {
-  return [...new Set([...getManuallyClosedDates(), ...getClosureDates()])].sort();
+  return [...new Set([...getClosedMenuDates(), ...getClosureDates()])].sort();
 }
 
 // A closure is a property of a SPAN, so the two dates people actually act on are
@@ -79,10 +76,14 @@ export function withOrderableBounds(closure: Closure): ClosureContext {
   };
 }
 
-function getManuallyClosedDates(): string[] {
+function getClosedMenuDates(): string[] {
   const db = getDb();
   const rows = db
-    .prepare("SELECT week_start, day FROM menu_day_closed ORDER BY week_start, day")
+    .prepare(`
+      SELECT week_start, day FROM menu_day_closed
+      UNION
+      SELECT week_start, day FROM menu_items WHERE week_start IS NOT NULL AND name = 'Zavřeno'
+    `)
     .all() as { week_start: string; day: string }[];
   const offsets: Record<string, number> = { Po: 0, Út: 1, St: 2, Čt: 3, Pá: 4 };
   const dates = new Set<string>();
@@ -373,14 +374,16 @@ export function deleteMenuForWeek(weekStart: string): void {
   })();
 }
 
-export function getAllMenuWeeks(): { weekStart: string; weekLabel: string | null }[] {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      "SELECT DISTINCT week_start, week_label FROM menu_items WHERE week_start IS NOT NULL ORDER BY week_start ASC"
-    )
-    .all() as { week_start: string; week_label: string | null }[];
-  return rows.map((r) => ({ weekStart: r.week_start, weekLabel: r.week_label }));
+// Prázdné termíny slouží pouze k založení nabídky. Samotná uzavírka,
+// staré PDF ani zástupná položka „Zavřeno“ nezaloží záložku.
+export function getMenuWeekOptions(current: string) {
+  const rows = getDb().prepare(`
+    SELECT DISTINCT week_start FROM menu_items
+    WHERE week_start >= ? AND trim(name) NOT IN ('', 'Zavřeno')
+  `).all(current) as { week_start: string }[];
+  const saved = new Set(rows.map((row) => row.week_start));
+  const options = new Set([current, menuDate(current, 7), menuDate(current, 14), menuDate(current, 21), ...saved]);
+  return [...options].sort().map((weekStart) => ({ weekStart, hasMenu: saved.has(weekStart) }));
 }
 
 export function addMenuItem(item: {
@@ -400,7 +403,7 @@ export function addMenuItem(item: {
     .prepare(
       "INSERT INTO menu_items (week_start, week_label, day, type, code, name, price, allergens) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
     )
-    .run(ws, labelRow?.week_label ?? null, item.day, item.type, item.code, item.name, item.price, "");
+    .run(ws, labelRow?.week_label ?? menuWeekLabel(ws), item.day, item.type, item.code, item.name, item.price, "");
   return mapRow(
     db.prepare("SELECT * FROM menu_items WHERE id = ?").get(result.lastInsertRowid) as Record<string, unknown>
   );

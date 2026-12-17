@@ -1,3 +1,6 @@
+import { menuDate } from "./menu-weeks";
+import { toLocalISODate } from "./time";
+
 export interface ParsedMenuItem {
   day: string;
   type: "Polévka" | "Jídlo";
@@ -7,9 +10,8 @@ export interface ParsedMenuItem {
 }
 
 export interface ParseResult {
-  weekLabel: string | null;
   weekStart: string | null;
-  items: ParsedMenuItem[];
+  weeks: ParsedMenuItem[][];
   rawTextPreview: string;
   tmpPdfName?: string;
 }
@@ -21,6 +23,8 @@ const DEN_MAP: Record<string, string> = {
   Čtvrtek: "Čt",
   Pátek: "Pá",
 };
+
+const DAY_HEADER = /^(Pondělí|Úterý|Středa|Čtvrtek|Pátek)(?:\s+(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4}))?$/;
 
 const SKIP_RE: RegExp[] = [
   /^Bufet Lima/,
@@ -67,7 +71,7 @@ function joinContinuationLines(lines: string[]): string[] {
     const line = raw.trim();
     if (!line) continue;
     const isNew =
-      line in DEN_MAP ||
+      DAY_HEADER.test(line) ||
       /^[AB]\s+\S/.test(line) ||
       /^\d+\s+\S/.test(line) ||
       shouldSkip(line) ||
@@ -81,46 +85,21 @@ function joinContinuationLines(lines: string[]): string[] {
   return result;
 }
 
-// "Týden 30.3. - 3. 4. 2026" → "30.3.-3.4.2026"
-function extractWeekLabel(rawText: string): string | null {
-  const m = rawText.match(/Týden\s+([\d.]+\s*[-–]\s*[\d. ]+\d{4})/);
-  if (!m) return null;
-  return m[1].replace(/\s+/g, "").replace(/[–]/g, "-");
+function mondayOf(year: number, month: number, day: number): string | null {
+  const date = new Date(year, month - 1, day, 12);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  date.setDate(day - (date.getDay() + 6) % 7);
+  return toLocalISODate(date);
 }
 
-// Podporuje dvě varianty:
-//   "30.3.-3.4.2026"  — různé měsíce, start má den i měsíc
-//   "4.-8.5.2026"     — stejný měsíc, start má jen den (měsíc se bere z konce)
-function parseWeekStart(weekLabel: string): string | null {
-  const year = weekLabel.match(/(\d{4})$/);
-  if (!year) return null;
-  const y = parseInt(year[1], 10);
-
-  // Formát A: startDen.startMesic.-...
-  const fullStart = weekLabel.match(/^(\d{1,2})\.(\d{1,2})\./);
-  if (fullStart) {
-    const d = new Date(y, parseInt(fullStart[2], 10) - 1, parseInt(fullStart[1], 10));
-    const dow = d.getDay();
-    d.setDate(d.getDate() + (dow === 0 ? -6 : 1 - dow));
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }
-
-  // Formát B: startDen.-endDen.endMesic.rok — měsíc start == měsíc end (nebo o 1 méně)
-  const endPart = weekLabel.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
-  const dayOnly = weekLabel.match(/^(\d{1,2})\.-/);
-  if (dayOnly && endPart) {
-    const startDay = parseInt(dayOnly[1], 10);
-    const endDay = parseInt(endPart[1], 10);
-    let startMonth = parseInt(endPart[2], 10);
-    if (startDay > endDay) startMonth = startMonth <= 1 ? 12 : startMonth - 1;
-    const startYear = startMonth === 12 && endPart[2] === "1" ? y - 1 : y;
-    const d = new Date(startYear, startMonth - 1, startDay);
-    const dow = d.getDay();
-    d.setDate(d.getDate() + (dow === 0 ? -6 : 1 - dow));
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }
-
-  return null;
+// LIMA uvádí rok obvykle jen u konce rozsahu, např. „21.12. – 1.1. 2027“.
+// U stejného měsíce může chybět i tečka za prvním dnem („4 - 8. 1. 2027“).
+function parseWeekStart(rawText: string): string | null {
+  const range = rawText.match(/Týden\s+(\d{1,2})\.?(?:\s*(\d{1,2})\.(?:\s*(\d{4}))?)?\s*[-–—]\s*(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/i);
+  if (!range) return null;
+  const [, day, month, year, endDay, endMonth, endYear] = range.map(Number);
+  const startMonth = month || (day > endDay ? (endMonth === 1 ? 12 : endMonth - 1) : endMonth);
+  return mondayOf(year || endYear - Number(startMonth > endMonth), startMonth, day);
 }
 
 // Single-word Czech přílohy that LIMA sometimes separates with commas instead
@@ -229,21 +208,35 @@ function expandVariants(
 }
 
 export function parseMenuText(rawText: string): ParseResult {
-  const weekLabel = extractWeekLabel(rawText);
-  const weekStart = weekLabel ? parseWeekStart(weekLabel) : null;
   const lines = joinContinuationLines(rawText.split("\n"));
-  const items: ParsedMenuItem[] = [];
+  const weeks: ParsedMenuItem[][] = [];
+  let weekStart: string | null = null;
   let currentDay: string | null = null;
+  let lastDayIndex = -1;
 
   for (const line of lines) {
     if (shouldSkip(line)) continue;
 
-    if (line in DEN_MAP) {
-      currentDay = DEN_MAP[line];
+    const header = line.match(DAY_HEADER);
+    if (header) {
+      // Stránka může začínat i čtvrtkem. Nový týden značí návrat na začátek
+      // pracovního týdne, nikoliv zlom stránky.
+      const dayIndex = Object.keys(DEN_MAP).indexOf(header[1]);
+      if (!weeks.length || dayIndex < lastDayIndex || (dayIndex === 0 && lastDayIndex === 0)) weeks.push([]);
+      lastDayIndex = dayIndex;
+      currentDay = DEN_MAP[header[1]];
+      if (header[2]) {
+        const monday = mondayOf(Number(header[4]), Number(header[3]), Number(header[2]));
+        if (!monday || (weekStart && monday !== menuDate(weekStart, (weeks.length - 1) * 7))) {
+          return { weekStart: null, weeks: [], rawTextPreview: rawText.slice(0, 1000) };
+        }
+        weekStart ??= menuDate(monday, -(weeks.length - 1) * 7);
+      }
       continue;
     }
 
     if (!currentDay) continue;
+    const items = weeks[weeks.length - 1];
 
     if (line.includes("Zavřeno")) {
       items.push({ day: currentDay, type: "Jídlo", code: "-", name: "Zavřeno", allergens: "" });
@@ -269,9 +262,8 @@ export function parseMenuText(rawText: string): ParseResult {
   }
 
   return {
-    weekLabel,
-    weekStart,
-    items,
+    weekStart: weekStart ?? parseWeekStart(rawText),
+    weeks: weeks.every((items) => items.length > 0) ? weeks : [],
     rawTextPreview: rawText.slice(0, 1000),
   };
 }

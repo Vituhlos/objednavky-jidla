@@ -1,157 +1,100 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { actionConfirmMenuImport } from "@/app/actions";
 import type { ParseResult } from "@/lib/parse-menu";
+import { assignMenuWeeks, hasWeekConflict } from "@/lib/menu-weeks";
+
+interface MenuDocument {
+  filename: string;
+  result: ParseResult;
+  target: string;
+}
 
 export type MenuImportState =
-  | { phase: "idle" }
-  | { phase: "uploading" }
-  | {
-      phase: "preview";
-      result: ParseResult;
-      targetWeekStart: string;
-      targetLabel: string;
-      tmpPdfName?: string;
-    }
-  | { phase: "saving" }
-  | { phase: "done" }
+  | { phase: "idle" | "select" | "uploading" | "saving" }
+  | { phase: "preview"; documents: MenuDocument[] }
   | { phase: "error"; message: string };
 
-type StartTransition = (callback: () => void | Promise<void>) => void;
-
 interface UseMenuImportOptions {
-  currentWeekStart: string;
-  nextWeekStart: string;
-  weekLabelOf: (weekStart: string) => string | null;
-  startTransition: StartTransition;
-  onImported: () => void;
+  activeWeekStart: string;
+  startTransition: (callback: () => void | Promise<void>) => void;
+  onImported: (weekStart: string) => void;
 }
 
-function targetLabel(
-  target: "aktuální týden" | "příští týden",
-  weekStart: string,
-  weekLabelOf: (weekStart: string) => string | null,
-): string {
-  const label = weekLabelOf(weekStart);
-  return `${target}${label ? ` (${label})` : ""}`;
+export function previewWeeks({ result, target }: MenuDocument) {
+  return assignMenuWeeks(target, result.weeks).map((week) => ({ ...week, tmpPdfName: result.tmpPdfName }));
 }
 
-/**
- * Import jídelníčku z PDF — od výběru souboru po potvrzení náhledu.
- *
- * Cílový týden se hádá z toho, co parser vyčetl z hlavičky PDF. Pořadí testů
- * není libovolné: nerozpoznaný týden i týden shodný s aktuálním spadnou do
- * stejné větve, takže se import bez detekce nabídne do aktuálního týdne.
- *
- * Detekce se dá v náhledu přebít ručně (`selectCurrentWeek` / `selectNextWeek`),
- * protože hlavička PDF od LIMY občas nese týden, který neodpovídá tomu, kam
- * ho pořadatel chce nahrát.
- *
- * `startTransition` přichází zvenčí schválně — stránka má jediný `isPending`,
- * kterým blokuje akce, a vlastní transition uvnitř hooku by ho rozdvojil.
- */
-export function useMenuImport({
-  currentWeekStart,
-  nextWeekStart,
-  weekLabelOf,
-  startTransition,
-  onImported,
-}: UseMenuImportOptions) {
+export function useMenuImport({ activeWeekStart, startTransition, onImported }: UseMenuImportOptions) {
   const [importState, setImportState] = useState<MenuImportState>({ phase: "idle" });
+  const upload = useRef<AbortController | null>(null);
+  const openImport = useCallback(() => setImportState({ phase: "select" }), []);
+  const closeImport = useCallback(() => {
+    upload.current?.abort();
+    setImportState({ phase: "idle" });
+  }, []);
 
-  const openImport = useCallback(() => setImportState({ phase: "uploading" }), []);
-  const closeImport = useCallback(() => setImportState({ phase: "idle" }), []);
-
-  const handleFile = useCallback(async (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      setImportState({ phase: "error", message: "Soubor musí být PDF." });
+  const handleFiles = async (files: FileList) => {
+    const selected = Array.from(files);
+    if (!selected.length) return;
+    if (selected.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+      setImportState({ phase: "error", message: "Vyberte pouze soubory PDF." });
       return;
     }
 
+    const controller = new AbortController();
+    upload.current = controller;
     setImportState({ phase: "uploading" });
-    const formData = new FormData();
-    formData.append("file", file);
-
     try {
-      const response = await fetch("/api/menu/import", { method: "POST", body: formData });
-      const result = await response.json() as ParseResult;
-      if (!response.ok) {
-        setImportState({
-          phase: "error",
-          message: (result as { error?: string }).error ?? "Neznámá chyba.",
-        });
-        return;
+      const documents: MenuDocument[] = [];
+      for (const file of selected) {
+        const body = new FormData();
+        body.append("file", file);
+        const response = await fetch("/api/menu/import", { method: "POST", body, signal: controller.signal });
+        const result = await response.json() as ParseResult & { error?: string };
+        if (!response.ok) {
+          setImportState({ phase: "error", message: `${file.name} – ${result.error ?? "PDF nelze načíst."}` });
+          return;
+        }
+        documents.push({ filename: file.name, result, target: result.weekStart ?? activeWeekStart });
       }
-
-      const detectedStart = result.weekStart;
-      let targetWeekStart: string;
-      let selectedTargetLabel: string;
-
-      if (detectedStart === nextWeekStart) {
-        targetWeekStart = nextWeekStart;
-        selectedTargetLabel = targetLabel("příští týden", nextWeekStart, weekLabelOf);
-      } else if (detectedStart && detectedStart !== currentWeekStart) {
-        targetWeekStart = detectedStart;
-        selectedTargetLabel = result.weekLabel ?? detectedStart;
-      } else {
-        targetWeekStart = currentWeekStart;
-        selectedTargetLabel = targetLabel("aktuální týden", currentWeekStart, weekLabelOf);
-      }
-
-      setImportState({
-        phase: "preview",
-        result,
-        targetWeekStart,
-        targetLabel: selectedTargetLabel,
-        tmpPdfName: result.tmpPdfName,
-      });
+      if (!controller.signal.aborted) setImportState({ phase: "preview", documents });
     } catch {
-      setImportState({ phase: "error", message: "Síťová chyba. Zkuste to znovu." });
+      if (!controller.signal.aborted) setImportState({ phase: "error", message: "Síťová chyba. Zkuste to znovu." });
     }
-  }, [currentWeekStart, nextWeekStart, weekLabelOf]);
+  };
 
-  const selectCurrentWeek = useCallback(() => {
-    setImportState((previous) => previous.phase === "preview"
-      ? {
-          ...previous,
-          targetWeekStart: currentWeekStart,
-          targetLabel: targetLabel("aktuální týden", currentWeekStart, weekLabelOf),
-        }
-      : previous);
-  }, [currentWeekStart, weekLabelOf]);
-
-  const selectNextWeek = useCallback(() => {
-    setImportState((previous) => previous.phase === "preview"
-      ? {
-          ...previous,
-          targetWeekStart: nextWeekStart,
-          targetLabel: targetLabel("příští týden", nextWeekStart, weekLabelOf),
-        }
-      : previous);
-  }, [nextWeekStart, weekLabelOf]);
-
-  const confirmImport = useCallback(() => {
+  const selectWeek = (index: number, target: string) => {
     if (importState.phase !== "preview") return;
-    const { result, targetWeekStart, tmpPdfName } = importState;
+    const documents = importState.documents.map((doc, i) => i === index ? { ...doc, target } : doc);
+    setImportState({ phase: "preview", documents });
+  };
+
+  const confirmImport = () => {
+    if (importState.phase !== "preview") return;
+    const weeks = importState.documents.flatMap(previewWeeks);
+    if (hasWeekConflict(weeks)) return;
     setImportState({ phase: "saving" });
     startTransition(async () => {
-      const label = result.weekLabel ?? targetWeekStart;
-      await actionConfirmMenuImport(targetWeekStart, label, result.items, tmpPdfName);
-      setImportState({ phase: "done" });
-      onImported();
+      try {
+        await actionConfirmMenuImport(weeks);
+        setImportState({ phase: "idle" });
+        onImported(weeks.map((week) => week.weekStart).sort()[0]);
+      } catch {
+        setImportState({ phase: "error", message: "Uložení se nezdařilo. Zkontrolujte jídelníček a zkuste to znovu." });
+      }
     });
-  }, [importState, onImported, startTransition]);
+  };
 
   return {
     importState,
-    isImportOpen: importState.phase !== "idle" && importState.phase !== "done",
+    isImportOpen: importState.phase !== "idle",
     openImport,
     closeImport,
     retryImport: openImport,
-    handleFile,
-    selectCurrentWeek,
-    selectNextWeek,
+    handleFiles,
+    selectWeek,
     confirmImport,
   };
 }

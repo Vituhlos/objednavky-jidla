@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
 
   const parsed = parseMenuText(rawText);
 
-  if (parsed.items.length === 0) {
+  if (parsed.weeks.length === 0) {
     return NextResponse.json(
       {
         error:
@@ -66,8 +66,9 @@ export async function POST(request: NextRequest) {
   try {
     const pdfsDir = path.join(process.cwd(), "data", "pdfs");
     fs.mkdirSync(pdfsDir, { recursive: true });
-    tmpPdfName = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
-    fs.writeFileSync(path.join(pdfsDir, tmpPdfName), buffer);
+    const filename = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.pdf`;
+    fs.writeFileSync(path.join(pdfsDir, filename), buffer);
+    tmpPdfName = filename;
   } catch {
     // Non-fatal — PDF storage is best-effort
   }

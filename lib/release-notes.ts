@@ -19,6 +19,37 @@ export type ReleaseNote = {
 
 export const RELEASE_NOTES: ReleaseNote[] = [
   {
+    version: "1.7.1",
+    date: "2026-12-17",
+    title: "Jídelníček na více týdnů",
+    sections: [
+      {
+        title: "Fixed",
+        items: [
+          "Dvoutýdenní nabídka z jednoho PDF se rozdělí do správných týdnů i přes Nový rok. Každý týden má odkaz na původní dokument.",
+          "Zavřené dny z jídelníčku se při objednávání přeskočí. V užších oknech mají jídla i ceny víc místa.",
+        ],
+      },
+      {
+        title: "Changed",
+        items: [
+          "Do importu lze vybrat více PDF najednou. Před uložením lze rozbalit každý týden a zkontrolovat jeho obsah. Stejný týden nelze uložit dvakrát v jedné dávce.",
+          "Na stránce zůstanou jen týdny s nabídkou. Další týden lze založit i ručně, až tři týdny dopředu.",
+        ],
+      },
+      {
+        title: "Known issues",
+        items: [
+          "U týdnů s odeslanými objednávkami je lepší původní nabídku zachovat. Její nahrazení může změnit údaje v historii.",
+        ],
+      },
+    ],
+    forEveryone: [
+      "V jídelníčku jsou vidět jen týdny s nabídkou. Když je připravené jídlo na tři týdny, jde mezi nimi rovnou přepínat.",
+      "Zavřené dny z jídelníčku se při objednávání přeskočí.",
+    ],
+  },
+  {
     version: "1.7.0",
     date: "2026-09-24",
     title: "Vyřízené připomínky, odpovědi a duplicity",

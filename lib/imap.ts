@@ -1,12 +1,11 @@
 import { countWord } from "./format";
 import { ImapFlow } from "imapflow";
 import pdfParse from "pdf-parse";
-import path from "path";
-import fs from "fs";
 import { resolve4 } from "dns/promises";
 import { getSettings } from "./settings";
 import { parseMenuText } from "./parse-menu";
-import { setMenuForWeek } from "./menu";
+import { assignMenuWeeks, type ImportWeek } from "./menu-weeks";
+import { saveMenuImport } from "./menu-import";
 import { logAudit } from "./audit";
 
 export interface ImapCheckResult {
@@ -26,26 +25,10 @@ interface BodyNode {
   childNodes?: BodyNode[];
 }
 
-function findPdfPart(node: BodyNode | null | undefined): BodyNode | null {
-  if (!node) return null;
-  const filename =
-    node.dispositionParameters?.filename ??
-    node.parameters?.name ??
-    "";
-  if (
-    node.type === "application/pdf" ||
-    (node.disposition === "attachment" && filename.toLowerCase().endsWith(".pdf")) ||
-    filename.toLowerCase().endsWith(".pdf")
-  ) {
-    return node;
-  }
-  if (node.childNodes) {
-    for (const child of node.childNodes) {
-      const found = findPdfPart(child);
-      if (found) return found;
-    }
-  }
-  return null;
+function findPdfParts(node: BodyNode): BodyNode[] {
+  const filename = node.dispositionParameters?.filename ?? node.parameters?.name ?? "";
+  if (node.type === "application/pdf" || filename.toLowerCase().endsWith(".pdf")) return [node];
+  return node.childNodes?.flatMap(findPdfParts) ?? [];
 }
 
 export async function checkImapForMenu(): Promise<ImapCheckResult> {
@@ -106,43 +89,26 @@ export async function checkImapForMenu(): Promise<ImapCheckResult> {
         const subject = (msgInfo as { envelope?: { subject?: string } }).envelope?.subject ?? "(bez předmětu)";
         console.log(`[imap] Kontroluji mail UID ${uid}: ${subject}`);
 
-        const pdfPart = findPdfPart(msgInfo.bodyStructure as unknown as BodyNode);
-        if (!pdfPart) {
-          console.log(`[imap] Mail UID ${uid} neobsahuje PDF přílohu, přeskakuji.`);
-          continue;
+        const weeks: (ImportWeek & { pdf: Buffer })[] = [];
+        for (const part of findPdfParts(msgInfo.bodyStructure as unknown as BodyNode)) {
+          const { content } = await client.download(String(uid), part.part ?? "1", { uid: true });
+          const chunks: Buffer[] = [];
+          for await (const chunk of content) chunks.push(chunk);
+          const pdf = Buffer.concat(chunks);
+          const parsed = parseMenuText((await pdfParse(pdf)).text);
+          if (!parsed.weekStart || !parsed.weeks.length) continue;
+          for (const week of assignMenuWeeks(parsed.weekStart, parsed.weeks)) {
+            weeks.push({ ...week, pdf });
+          }
         }
-
-        console.log(`[imap] PDF nalezeno (part: ${pdfPart.part ?? "1"}), stahuji…`);
-        const { content } = await client.download(String(uid), pdfPart.part ?? "1", { uid: true });
-        const chunks: Buffer[] = [];
-        for await (const chunk of content) chunks.push(chunk);
-        const pdfBuffer = Buffer.concat(chunks);
-        console.log(`[imap] PDF staženo (${pdfBuffer.length} B), parsuju…`);
-
-        const rawResult = await pdfParse(pdfBuffer);
-        const parsed = parseMenuText(rawResult.text);
-        console.log(`[imap] PDF text preview: ${rawResult.text.slice(0, 300).replace(/\n/g, " | ")}`);
-
-        if (parsed.items.length === 0 || !parsed.weekStart || !parsed.weekLabel) {
-          console.log(`[imap] PDF z mailu UID ${uid} není jídelníček (items: ${parsed.items.length}, weekStart: ${parsed.weekStart}), přeskakuji.`);
-          continue;
-        }
-
-        // Uložíme menu a PDF
-        setMenuForWeek(parsed.weekStart, parsed.weekLabel, parsed.items);
-        try {
-          const pdfsDir = path.join(process.cwd(), "data", "pdfs");
-          fs.mkdirSync(pdfsDir, { recursive: true });
-          fs.writeFileSync(path.join(pdfsDir, `${parsed.weekStart}.pdf`), pdfBuffer);
-        } catch { /* non-fatal */ }
+        if (!weeks.length) continue;
+        const result = saveMenuImport(weeks);
 
         // Označíme jako přečtený
         await client.messageFlagsAdd(uid, ["\\Seen"], { uid: true });
 
-        logAudit({ action: "menu_imap_import", details: `Import z e-mailu: ${parsed.weekLabel} (${countWord(parsed.items.length, "položka", "položky", "položek")})` });
-        console.log(`[imap] Importován jídelníček ${parsed.weekLabel} (${countWord(parsed.items.length, "položka", "položky", "položek")}).`);
-
-        return { found: true, weekLabel: parsed.weekLabel, weekStart: parsed.weekStart, itemCount: parsed.items.length };
+        logAudit({ action: "menu_imap_import", details: `Import z e-mailu: ${result.weekLabel} (${countWord(result.itemCount, "položka", "položky", "položek")})` });
+        return { found: true, ...result };
       }
 
       return { found: false };

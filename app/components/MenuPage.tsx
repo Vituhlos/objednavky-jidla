@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useTransition, useCallback, useEffect, useMemo } from "react";
+import { menuWeekLabel } from "@/lib/menu-weeks";
 import type { MenuItem } from "@/lib/types";
 import {
   actionDeleteMenuWeek,
@@ -52,8 +53,8 @@ export default function MenuPage({
   defaultMealPrice,
   defaultSoupPrice,
 }: Props) {
-  const currentWeekStart = weeks.find((w) => w.isCurrent)?.weekStart ?? weeks[0].weekStart;
-  const [activeWeekStart, setActiveWeekStart] = useState(currentWeekStart);
+  const [selectedWeekStart, setSelectedWeekStart] = useState<string | null>(null);
+  const [newWeekStart, setNewWeekStart] = useState<string | null>(null);
   // Optimistic per-week overrides of the server menu, keyed by weekStart.
   // Replaces the old pair of currentMenu/nextMenu states.
   const [menuEdits, setMenuEdits] = useState<Record<string, WeekMenu>>({});
@@ -64,18 +65,18 @@ export default function MenuPage({
   const [isPending, startTransition] = useTransition();
   const router = useRouter();
 
-  const activeWeekData = weeks.find((w) => w.weekStart === activeWeekStart) ?? weeks[0];
-  const nextWeekStart = weeks.find((w) => !w.isCurrent)?.weekStart ?? currentWeekStart;
+  const savedWeeks = useMemo(() => weeks.filter((week) => week.hasMenu), [weeks]);
+  const emptyWeeks = weeks.filter((week) => !week.hasMenu && !week.weekClosure);
+  // První možnost je vždy aktuální týden, i když ještě není co zobrazit.
+  const activeWeekData = weeks.find((w) => w.weekStart === newWeekStart)
+    ?? savedWeeks.find((w) => w.weekStart === selectedWeekStart)
+    ?? savedWeeks[0] ?? weeks[0];
+  const activeWeekStart = activeWeekData.weekStart;
   const activeMenu = menuEdits[activeWeekStart] ?? activeWeekData.menu;
   const visibleTodayCode = activeWeekData.isCurrent ? todayCode : null;
-  // Any non-current week holding a menu can be deleted (was: only "next week")
-  const canDeleteActiveWeek = !activeWeekData.isCurrent && Object.keys(activeWeekData.menu).length > 0;
+  const hasWorkspace = activeWeekData.hasMenu || newWeekStart !== null;
+  const canDeleteActiveWeek = !activeWeekData.isCurrent && activeWeekData.hasMenu;
   const activeWeekName = describeWeekName(activeWeekData.tabLabel);
-  const weekLabelOf = useCallback(
-    (weekStart: string) => weeks.find((w) => w.weekStart === weekStart)?.weekLabel ?? null,
-    [weeks]
-  );
-
   useEffect(() => {
     if (prevWeeksRef.current !== weeks) {
       prevWeeksRef.current = weeks;
@@ -84,9 +85,7 @@ export default function MenuPage({
   }, [weeks]);
 
   const activeDay = useMemo(
-    () => activeDayOverride && activeMenu[activeDayOverride]
-      ? activeDayOverride
-      : resolveActiveDay(activeMenu, visibleTodayCode),
+    () => activeDayOverride ?? resolveActiveDay(activeMenu, visibleTodayCode),
     [activeDayOverride, activeMenu, visibleTodayCode]
   );
 
@@ -117,6 +116,12 @@ export default function MenuPage({
   const handleDelete = useCallback((id: number) => {
     startTransition(async () => {
       await actionDeleteMenuItem(id);
+      if (Object.values(activeMenu).every(({ soups, meals }) =>
+        [...soups, ...meals].every((item) => item.id === id || item.name === "Zavřeno")
+      )) {
+        setEditMode(false);
+        setActiveDayOverride(null);
+      }
       setActiveWeekMenu((prev) => {
         const next = { ...prev };
         for (const day of Object.keys(next)) {
@@ -128,7 +133,7 @@ export default function MenuPage({
         return next;
       });
     });
-  }, [setActiveWeekMenu]);
+  }, [activeMenu, setActiveWeekMenu]);
 
   /**
    * „Přidat" jen otevře dialog s konceptem. Do databáze se nezapisuje nic,
@@ -173,6 +178,12 @@ export default function MenuPage({
       const allergens = updates.allergens ?? "";
       const item = allergens ? await actionUpdateMenuItem(created.id, { allergens }) : created;
 
+      if (newWeekStart) {
+        setSelectedWeekStart(activeWeekStart);
+        setNewWeekStart(null);
+        router.refresh();
+        return;
+      }
       setActiveWeekMenu((prev) => {
         const dayData = prev[draft.day] ?? { soups: [], meals: [] };
         return {
@@ -184,7 +195,7 @@ export default function MenuPage({
         };
       });
     });
-  }, [activeWeekStart, editingItem, handleUpdate, setActiveWeekMenu]);
+  }, [activeWeekStart, editingItem, handleUpdate, newWeekStart, router, setActiveWeekMenu]);
 
   // ── Domény ────────────────────────────────────────────────────────────────
 
@@ -201,6 +212,9 @@ export default function MenuPage({
   const handleDeleteWeek = useCallback(() => {
     startTransition(async () => {
       await actionDeleteMenuWeek(activeWeekStart);
+      setSelectedWeekStart(null);
+      setActiveDayOverride(null);
+      setEditMode(false);
       refresh();
     });
   }, [activeWeekStart, refresh]);
@@ -208,18 +222,21 @@ export default function MenuPage({
   const deletion = useMenuDeletion({ onDeleteItem: handleDelete, onDeleteWeek: handleDeleteWeek });
 
   const menuImport = useMenuImport({
-    currentWeekStart,
-    nextWeekStart,
-    weekLabelOf,
+    activeWeekStart,
     startTransition,
-    onImported: refresh,
+    onImported: (weekStart) => {
+      setSelectedWeekStart(weekStart);
+      setActiveDayOverride(null);
+      refresh();
+    },
   });
 
   const { closeImport, openImport } = menuImport;
   const { cancelDeleteWeek } = deletion;
 
   const handleWeekSwitch = useCallback((weekStart: string) => {
-    setActiveWeekStart(weekStart);
+    setSelectedWeekStart(weekStart);
+    setNewWeekStart(null);
     setActiveDayOverride(null);
     setEditMode(false);
     cancelDeleteWeek();
@@ -227,11 +244,16 @@ export default function MenuPage({
 
   // Úpravy a import se navzájem vylučují — otevření jednoho zavírá druhý.
   const handleToggleEdit = useCallback(() => {
+    if (newWeekStart) setActiveDayOverride(null);
+    setNewWeekStart(null);
     setEditMode((v) => !v);
     closeImport();
-  }, [closeImport]);
+  }, [closeImport, newWeekStart]);
+
+  const closeItem = useCallback(() => setEditingItem(null), []);
 
   const handleOpenImport = useCallback(() => {
+    setNewWeekStart(null);
     setEditMode(false);
     openImport();
   }, [openImport]);
@@ -239,22 +261,52 @@ export default function MenuPage({
   return (
     <div className="k-shell">
       <MenuHeader
-        activeWeekLabel={activeWeekData.weekLabel}
+        activeWeekLabel={hasWorkspace ? activeWeekData.weekLabel : null}
+        hasWorkspace={hasWorkspace}
         activeWeekName={activeWeekName}
         activeWeekStart={activeWeekStart}
         canDeleteActiveWeek={canDeleteActiveWeek}
         editMode={editMode}
         hasPdfActive={activeWeekData.hasPdf}
-        isCurrentWeek={activeWeekData.isCurrent}
         isPending={isPending}
         onOpenImport={handleOpenImport}
         onRequestDeleteWeek={deletion.requestDeleteWeek}
         onSelectWeek={handleWeekSwitch}
         onToggleEdit={handleToggleEdit}
-        weeks={weeks}
+        weeks={savedWeeks}
       />
 
-      <MenuWorkspace
+      {!hasWorkspace && (
+        <div className="mt-12 px-5 text-center">
+          <h2 className="font-display font-bold text-stone-900">Zatím tu není žádný jídelníček</h2>
+          <p className="mt-2 text-sm text-stone-600">{emptyWeeks.length ? "Importujte PDF nebo vyberte týden pro ruční zadání." : "Jídelníček můžete přidat importem PDF."}</p>
+        </div>
+      )}
+      {(!hasWorkspace || editMode) && (newWeekStart || emptyWeeks.length > 0) && (
+        <div className="flex flex-wrap items-center justify-center gap-2 px-4 py-2 text-sm">
+          {newWeekStart && <strong>Nový jídelníček na {menuWeekLabel(newWeekStart)}</strong>}
+          {!newWeekStart && (
+            <select
+              aria-label="Přidat týden ručně"
+              className="modal-select !w-auto max-w-full"
+              disabled={isPending}
+              value=""
+              onChange={(event) => {
+                setNewWeekStart(event.target.value);
+                setActiveDayOverride(null);
+                setEditMode(true);
+              }}
+            >
+              <option value="" disabled>Přidat týden ručně</option>
+              {emptyWeeks.map((week) => (
+                <option key={week.weekStart} value={week.weekStart}>{menuWeekLabel(week.weekStart)}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
+      {hasWorkspace && <MenuWorkspace
         activeDay={activeDay}
         activeMenu={activeMenu}
         activeWeekData={activeWeekData}
@@ -267,14 +319,14 @@ export default function MenuPage({
         onOpenDay={handleOpenDay}
         onSelectDay={setActiveDayOverride}
         visibleTodayCode={visibleTodayCode}
-      />
+      />}
 
       {editingItem !== null && (
         <MenuItemEditModal
           disabled={isPending}
           isNew={editingItem.id === DRAFT_ITEM_ID}
           item={editingItem}
-          onClose={() => setEditingItem(null)}
+          onClose={closeItem}
           onRequestDelete={(id) => { setEditingItem(null); deletion.requestDeleteItem(id); }}
           onSave={handleSaveItem}
         />
@@ -292,16 +344,14 @@ export default function MenuPage({
       />
 
       <MenuImportDialog
-        currentWeekStart={currentWeekStart}
+        weeks={weeks}
         isOpen={menuImport.isImportOpen}
         isPending={isPending}
-        nextWeekStart={nextWeekStart}
         onClose={closeImport}
         onConfirm={menuImport.confirmImport}
-        onFile={menuImport.handleFile}
+        onFiles={menuImport.handleFiles}
         onRetry={menuImport.retryImport}
-        onSelectCurrentWeek={menuImport.selectCurrentWeek}
-        onSelectNextWeek={menuImport.selectNextWeek}
+        onSelectWeek={menuImport.selectWeek}
         state={menuImport.importState}
       />
     </div>

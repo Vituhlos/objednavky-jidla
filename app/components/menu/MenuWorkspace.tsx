@@ -55,8 +55,8 @@ export function MenuWorkspace({
 
   return (
     <>
-      {/* Day tabs — mobile only */}
-      <div className="md:hidden flex gap-1.5 overflow-x-auto no-scrollbar px-4 py-2 shrink-0">
+      {/* Day tabs — narrow screens */}
+      <div className="xl:hidden flex gap-1.5 overflow-x-auto no-scrollbar px-4 py-2 shrink-0">
         {DAY_ORDER.map((day) => {
           const active = activeDay === day;
           const isToday = day === visibleTodayCode;
@@ -81,7 +81,7 @@ export function MenuWorkspace({
       </div>
 
       {/* Desktop: full week grid */}
-      <div className="hidden md:block flex-1 overflow-y-auto scroll-area px-4 pb-8 pt-3">
+      <div className="hidden xl:block flex-1 overflow-y-auto scroll-area px-4 pb-8 pt-3">
         <WeekGrid
           closureLabels={activeWeekData.closureLabels}
           dayDates={dayDates}
@@ -98,8 +98,8 @@ export function MenuWorkspace({
         />
       </div>
 
-      {/* Mobile: single day view */}
-      <div className="md:hidden flex-1 overflow-y-auto scroll-area px-4 pb-nav">
+      {/* Narrow screens: single day view */}
+      <div className="xl:hidden flex-1 overflow-y-auto scroll-area px-4 pb-nav">
         <MenuDaySection
           closure={activeWeekData.closureLabels[activeDay] ?? null}
           day={activeDay}
